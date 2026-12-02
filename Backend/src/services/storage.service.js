@@ -1,13 +1,33 @@
 import { createClient } from "@supabase/supabase-js";
 import { randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
-import { basename, extname } from "node:path";
+import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
+import { basename, dirname, extname, resolve, sep } from "node:path";
 import { env } from "../config/env.js";
 import { httpError } from "../utils/http.js";
 
 const storagePathPrefix = "supabase/";
+const localPathPrefix = "local/";
+const attachmentPathPrefix = "attachments/";
 const acknowledgementPathPrefix = "acknowledgement_letter/";
 let supabaseClient;
+
+function localStorageDirectory() {
+  return resolve(env.localStorageDir);
+}
+
+function localFilePath(storagePath) {
+  if (typeof storagePath !== "string" || !storagePath.startsWith(localPathPrefix)) {
+    throw httpError(404, "Stored file not found");
+  }
+  const directory = localStorageDirectory();
+  const filePath = resolve(directory, storagePath.slice(localPathPrefix.length));
+  if (!filePath.startsWith(`${directory}${sep}`)) throw httpError(404, "Stored file not found");
+  return filePath;
+}
+
+function isLocalStoragePath(path) {
+  return typeof path === "string" && path.startsWith(localPathPrefix);
+}
 
 function storageBucket() {
   if (!env.supabaseUrl || !env.supabaseServiceRoleKey) {
@@ -31,48 +51,47 @@ export function isSupabaseStoragePath(path) {
     (path.startsWith(storagePathPrefix) || path.startsWith(acknowledgementPathPrefix));
 }
 
+export function isStoredObjectPath(path) {
+  return isLocalStoragePath(path) || isSupabaseStoragePath(path);
+}
+
 export async function uploadStoredObject(path, contents, contentType) {
-  const pathParts = typeof path === "string" ? path.split("/") : [];
-  if (typeof path !== "string" || !path.startsWith(acknowledgementPathPrefix) ||
+  const relativePath = typeof path === "string" && path.startsWith(localPathPrefix)
+    ? path.slice(localPathPrefix.length)
+    : "";
+  const pathParts = relativePath.split("/");
+  if (!relativePath.startsWith(acknowledgementPathPrefix) ||
     pathParts.some(part => !part || part === "." || part === "..")) {
     throw httpError(400, "Invalid acknowledgement letter storage path");
   }
-  const { error } = await storageBucket().upload(path, contents, {
-    cacheControl: "3600",
-    contentType,
-    upsert: true
-  });
-  if (error) throw storageError("upload", error);
+  const filePath = localFilePath(path);
+  await mkdir(dirname(filePath), { recursive: true });
+  await writeFile(filePath, contents);
 }
 
 export async function uploadAttachments(files) {
   if (!files.length) return [];
-  const bucket = storageBucket();
   const uploadedPaths = [];
   const attachments = [];
   try {
     for (const file of files) {
       const fileName = basename(file.originalname.replace(/\\/g, "/"));
       const extension = extname(fileName).toLowerCase();
-      const storagePath = `${storagePathPrefix}attachments/${randomUUID()}${extension}`;
+      const storagePath = `${localPathPrefix}${attachmentPathPrefix}${randomUUID()}${extension}`;
       const contents = file.buffer || await readFile(file.path);
       uploadedPaths.push(storagePath);
-      const { error } = await bucket.upload(storagePath, contents, {
-        cacheControl: "3600",
-        contentType: file.mimetype || "application/octet-stream",
-        upsert: false
-      });
-      if (error) throw storageError("upload", error);
+      const filePath = localFilePath(storagePath);
+      await mkdir(dirname(filePath), { recursive: true });
+      await writeFile(filePath, contents, { flag: "wx" });
       attachments.push({ fileName, storagePath });
     }
     return attachments;
   } catch (error) {
     if (uploadedPaths.length) {
       try {
-        const { error: cleanupError } = await bucket.remove(uploadedPaths);
-        if (cleanupError) console.error("Could not remove incomplete Supabase uploads", cleanupError);
+        await removeStoredAttachments(uploadedPaths);
       } catch (cleanupError) {
-        console.error("Could not remove incomplete Supabase uploads", cleanupError);
+        console.error("Could not remove incomplete local uploads", cleanupError);
       }
     }
     throw error;
@@ -80,13 +99,42 @@ export async function uploadAttachments(files) {
 }
 
 export async function removeStoredAttachments(paths) {
-  const storedPaths = paths.filter(isSupabaseStoragePath);
-  if (!storedPaths.length) return;
-  const { error } = await storageBucket().remove(storedPaths);
-  if (error) throw storageError("cleanup", error);
+  const localPaths = paths.filter(isLocalStoragePath);
+  for (const path of localPaths) {
+    try {
+      await unlink(localFilePath(path));
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+    }
+  }
+  const supabasePaths = paths.filter(isSupabaseStoragePath);
+  if (supabasePaths.length) {
+    const { error } = await storageBucket().remove(supabasePaths);
+    if (error) throw storageError("cleanup", error);
+  }
 }
 
 export async function downloadStoredAttachment(path) {
+  if (isLocalStoragePath(path)) {
+    try {
+      const buffer = await readFile(localFilePath(path));
+      const contentTypes = {
+        ".pdf": "application/pdf",
+        ".gif": "image/gif",
+        ".jpg": "image/jpeg",
+        ".jpeg": "image/jpeg",
+        ".png": "image/png",
+        ".webp": "image/webp"
+      };
+      return {
+        buffer,
+        contentType: contentTypes[extname(path).toLowerCase()] || "application/octet-stream"
+      };
+    } catch (error) {
+      if (error.code === "ENOENT") throw httpError(404, "Attachment file not found");
+      throw error;
+    }
+  }
   if (!isSupabaseStoragePath(path)) throw httpError(404, "Attachment file not found");
   const { data, error } = await storageBucket().download(path);
   if (error) throw storageError("download", error);

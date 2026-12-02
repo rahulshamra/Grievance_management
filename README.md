@@ -4,11 +4,27 @@ ResolveDesk is a role-based portal for submitting and resolving contractor griev
 
 ## Requirements
 
+- Docker Desktop with Docker Compose (recommended one-command setup)
 - Node.js 20 or newer
 - PostgreSQL
-- Supabase Storage for uploading attachments and persisting acknowledgement PDFs
 
-## Run locally
+## Start the full app with Docker
+
+From the project root:
+
+```powershell
+docker compose up --build
+```
+
+Open `http://localhost:8080`. The API is also available at `http://localhost:5000`; its health endpoint is `http://localhost:5000/health`.
+
+Compose starts PostgreSQL, waits for it to become healthy, then starts the backend. The backend applies checked-in Prisma migrations and runs the idempotent demo seed before starting the API and escalation worker. The frontend is served by Nginx and proxies `/api` requests to the backend. Seed data includes demo accounts, a contractor company, a package, and its routing rule; it does not create a sample grievance.
+
+PostgreSQL data and uploaded files are stored in separate named Docker volumes. `docker compose down` stops the services but preserves these volumes. **`docker compose down -v` permanently deletes the database and uploaded files.** Compose uses development-only database credentials and a development JWT secret; do not expose this setup publicly.
+
+Uploads and acknowledgement PDFs are stored in the backend's local `uploads/` directory, mounted as the `grievance_uploads` volume. PostgreSQL stores their paths and metadata, not the file bytes. No Supabase credentials are needed for the local Compose setup.
+
+## Run manually without Docker
 
 ### 1. Configure and start the backend
 
@@ -20,7 +36,7 @@ npm install
 Copy-Item .env.example .env
 ```
 
-Edit `Backend/.env` and set database credentials and a strong `JWT_SECRET`. The Prisma schema uses both `DATABASE_URL` and `DIRECT_URL`; add `DIRECT_URL` to the file. For a local PostgreSQL instance, both can use the same connection string. For a hosted database, use the provider-recommended pooled URL for `DATABASE_URL` and direct connection URL for `DIRECT_URL`.
+Edit `Backend/.env` and set database credentials and a strong `JWT_SECRET`. The Prisma schema uses both `DATABASE_URL` and `DIRECT_URL`; add `DIRECT_URL` to the file. For a local PostgreSQL instance, both can use the same connection string. For a hosted database, use the provider-recommended pooled URL for `DATABASE_URL` and direct connection URL for `DIRECT_URL`. Files are stored under `LOCAL_STORAGE_DIR` (defaults to `uploads/`).
 
 Apply the checked-in migrations, seed demo accounts and start the API:
 
@@ -31,9 +47,7 @@ npm run db:seed
 npm run dev
 ```
 
-The API listens on `http://localhost:5000` by default. Check `http://localhost:5000/health` for its health response.
-
-To use file uploads and acknowledgement-letter storage, configure `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` in the backend environment and create a **private** bucket named by `SUPABASE_STORAGE_BUCKET` (defaults to `grievance-attachments`). Keep the service-role key on the server; never put it in the frontend environment. Existing disk-backed attachments remain supported.
+The API listens on `http://localhost:5000` by default. Check `http://localhost:5000/health` for its health response. The frontend can be started in a second terminal using the steps below.
 
 ### 2. Start the frontend
 
@@ -70,7 +84,7 @@ React + Vite browser
         ▼
 Express API ── Prisma ORM ── PostgreSQL
     │
-    ├── Supabase private Storage (attachments and acknowledgement PDFs)
+    ├── Local uploads directory / Docker named volume
     └── SLA escalation worker (runs at startup and every 30 seconds)
 ```
 
@@ -78,7 +92,7 @@ Express API ── Prisma ORM ── PostgreSQL
 - **Backend:** Express routes under `Backend/src/routes` authenticate requests and apply role checks. Controllers validate requests and delegate business operations to services. Prisma is the persistence layer.
 - **Authentication and authorization:** Login returns a signed JWT. The API checks roles, company ownership, grievance assignment, and document access on protected operations.
 - **SLA and escalation:** The backend calculates deadlines using the `Asia/Kolkata` calendar and database holidays. The escalation worker conditionally updates due grievances, records per-level officer breaches, and writes related audit/notification records transactionally. `POST /api/internal/escalations/run` is available to an external scheduler when `CRON_SECRET` is configured.
-- **Documents:** The backend stores files in private Supabase Storage and proxies authorized downloads. New acknowledgement PDFs are saved under `acknowledgement_letter/`; database records keep the object path rather than public URLs.
+- **Documents:** The backend stores attachment and acknowledgement PDF bytes under `LOCAL_STORAGE_DIR` and proxies authorized downloads. Docker mounts this directory as a persistent volume. Database records keep file paths and metadata, not file contents.
 - **Audit and notifications:** State changes are audited. In-app and email-channel notification entries are placed in the notification outbox; an outbox record does not by itself guarantee external email delivery.
 
 ## Data model
@@ -131,4 +145,4 @@ Useful API routes include `POST /api/auth/login`, `GET /api/grievances`, `POST /
 
 ## Production notes
 
-Use HTTPS, strong secrets, restricted CORS, private object storage, and production database connection settings. Do not expose Supabase service-role credentials or use demo accounts in production. Review retention, account provisioning, password recovery, email delivery, and operational monitoring before public deployment.
+Local filesystem storage is suitable for the single-instance assignment setup. For multiple backend instances or production deployment, move files to shared object storage or a shared persistent filesystem. Use HTTPS, strong secrets, restricted CORS, production database credentials, and do not use demo accounts publicly. Review retention, account provisioning, password recovery, email delivery, and operational monitoring before deployment.

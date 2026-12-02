@@ -20,16 +20,26 @@ Express + PostgreSQL + Prisma starter backend for Assignment 2.
 - Dashboard ageing, breach-rate, and working-day resolution metrics.
 - Demo seed users and working-day/escalation unit tests.
 
-## Setup
+## One-command Docker setup
+
+From the project root:
+
+```powershell
+docker compose up --build
+```
+
+The backend waits for PostgreSQL, applies checked-in migrations, loads the demo users/company/package/routing rule, and starts the API. Open the frontend at `http://localhost:8080`; the API health endpoint is `http://localhost:5000/health`. PostgreSQL and uploaded files use persistent Docker volumes. `docker compose down -v` deletes both volumes and their data.
+
+## Manual setup
 
 Requirements: Node.js 20+, PostgreSQL.
 
 ```bash
 npm install
 cp .env.example .env
-# Update DATABASE_URL and JWT_SECRET in .env
+# Set DATABASE_URL, DIRECT_URL, and JWT_SECRET in .env
 npx prisma generate
-npx prisma migrate dev --name init
+npx prisma migrate deploy
 npm run db:seed
 npm run dev
 ```
@@ -86,18 +96,12 @@ The backend worker polls every 30 seconds and runs once at startup, so overdue r
 ## Important implementation notes
 
 This is a runnable starter, not a fully production-certified implementation. Before submission/deployment:
-1. New attachments are stored in a private Supabase Storage bucket. Create the bucket named by `SUPABASE_STORAGE_BUCKET` (defaults to `grievance-attachments`) before uploading. Configure `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` in the backend environment; the service role key must never be exposed to the frontend. Existing attachments stored on disk remain downloadable from their original local paths.
+1. Attachments and acknowledgement PDFs are stored on the backend filesystem under `LOCAL_STORAGE_DIR` (defaults to `uploads/`). Docker Compose mounts this directory as a persistent volume. Existing Supabase-backed records remain readable when the legacy Supabase credentials are configured.
 2. The working-day helper uses the `Asia/Kolkata` calendar independently of the Node process timezone; timestamps are stored as UTC instants.
 3. Contractor reopen-window validation (10 calendar days) and automatic closure after 10 working days are included.
 4. Review all state transitions and authorization policies before production. Internal notes, audit entries, and restricted attachments are never returned in contractor responses; never add an export that bypasses these filters.
 5. Apply the `closure_satisfaction_rating` migration before deploying the updated backend. Contractors must select a 1–5 rating to close a resolved grievance; automatic system closure does not assign a rating.
 6. Transactions that update grievance state write their audit and notification records atomically. SLA holidays are loaded before opening these transactions, and notification-producing transactions use a 15-second timeout to accommodate hosted database latency.
-
-### Supabase Storage
-
-Create a **private** bucket in the Supabase Dashboard (default name: `grievance-attachments`). Configure the backend environment with the project URL, server-only service role key, and optionally `SUPABASE_STORAGE_BUCKET` if using a different bucket name. The backend uploads files to the bucket and proxies downloads only after the existing grievance access checks, so no public bucket or browser service key is needed. Old disk-backed attachments continue using the local download path.
-
-Acknowledgement PDFs are generated and saved on grievance submission under the bucket prefix `acknowledgement_letter/<grievanceNumber>.pdf`. The PDF download endpoint can regenerate and save a missing letter on demand. The grievance record stores only the private object key.
 
 ## Test
 

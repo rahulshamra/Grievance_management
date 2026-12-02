@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { basename, resolve, sep } from "node:path";
 import { access } from "node:fs/promises";
 import { prisma } from "../config/prisma.js";
+import { env } from "../config/env.js";
 import { now } from "../utils/clock.js";
 import { httpError } from "../utils/http.js";
 import { getRouting } from "./routing.service.js";
@@ -9,7 +10,7 @@ import { deadlineFor, holidaySet } from "./sla.service.js";
 import { audit } from "./audit.service.js";
 import { enqueueNotification } from "./notification.service.js";
 import { addWorkingDays, calculateDeadline, workingDaysBetween } from "../utils/workingDays.js";
-import { isSupabaseStoragePath } from "./storage.service.js";
+import { isStoredObjectPath } from "./storage.service.js";
 
 const levelDays = { 1: 7, 2: 5, 3: 5 };
 
@@ -414,11 +415,11 @@ export async function getAttachmentForUser(user, attachmentId) {
   } else if (user.role !== "ADMIN" && attachment.grievance.assignedOfficerId !== user.id) {
     throw httpError(404, "Attachment not found");
   }
-  if (isSupabaseStoragePath(attachment.storagePath)) return attachment;
+  if (isStoredObjectPath(attachment.storagePath)) return attachment;
   if (basename(attachment.storagePath) !== attachment.storagePath) {
     throw httpError(404, "Attachment not found");
   }
-  const uploadsDirectory = resolve(process.cwd(), "uploads");
+  const uploadsDirectory = resolve(env.localStorageDir);
   const filePath = resolve(uploadsDirectory, attachment.storagePath);
   if (!filePath.startsWith(`${uploadsDirectory}${sep}`)) throw httpError(404, "Attachment not found");
   try {

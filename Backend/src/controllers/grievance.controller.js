@@ -8,7 +8,7 @@ import {
 import { httpError } from "../utils/http.js";
 import { pauseGrievanceClock, resumeGrievanceClock } from "../services/sla.service.js";
 import {
-  downloadStoredAttachment, isSupabaseStoragePath, removeStoredAttachments, uploadAttachments
+  downloadStoredAttachment, isStoredObjectPath, removeStoredAttachments, uploadAttachments
 } from "../services/storage.service.js";
 import { ensureAcknowledgementLetter } from "../services/document.service.js";
 
@@ -97,7 +97,7 @@ export async function downloadAttachment(req, res, next) {
   const file = await getAttachmentForUser(req.user, req.params.id);
   res.set("Cache-Control", "private, no-store");
   res.set("X-Content-Type-Options", "nosniff");
-  if (isSupabaseStoragePath(file.storagePath)) {
+  if (isStoredObjectPath(file.storagePath)) {
     const storedFile = await downloadStoredAttachment(file.storagePath);
     res.type(storedFile.contentType);
     res.attachment(file.fileName);
@@ -155,6 +155,6 @@ async function cleanupStoredFiles(files) {
   try {
     await removeStoredAttachments(files.map(file => file.storagePath));
   } catch (error) {
-    console.error("Could not remove Supabase uploads after database failure", error);
+    console.error("Could not remove stored uploads after database failure", error);
   }
 }

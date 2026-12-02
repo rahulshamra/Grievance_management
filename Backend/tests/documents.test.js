@@ -2,6 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import ExcelJS from "exceljs";
 import { env } from "../src/config/env.js";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { prisma } from "../src/config/prisma.js";
 import { ensureAcknowledgementLetter, generateAcknowledgementPdf } from "../src/services/document.service.js";
 import { createGrievanceRegisterWorkbook } from "../src/services/register.service.js";
@@ -35,15 +38,13 @@ test("acknowledgement letter is generated as a valid PDF with the grievance numb
   assert.ok(pdf.length > 500);
 });
 
-test("acknowledgement letters are persisted in the dedicated Supabase folder", async () => {
+test("acknowledgement letters are persisted in the local acknowledgement folder", async () => {
   const previous = {
-    fetch: globalThis.fetch,
-    supabaseUrl: env.supabaseUrl,
-    supabaseServiceRoleKey: env.supabaseServiceRoleKey,
-    supabaseStorageBucket: env.supabaseStorageBucket,
+    localStorageDir: env.localStorageDir,
     findUnique: prisma.grievance.findUnique,
     update: prisma.grievance.update
   };
+  const storageDir = await mkdtemp(join(tmpdir(), "grievance-letter-"));
   const grievance = {
     id: "grievance-pdf",
     grievanceNumber: "GRV-PDF-003",
@@ -60,24 +61,12 @@ test("acknowledgement letters are persisted in the dedicated Supabase folder", a
     amount: null,
     relatedReference: null
   };
-  let uploadedPath;
   let updatedData;
-  env.supabaseUrl = "https://storage.test";
-  env.supabaseServiceRoleKey = "server-only-test-key";
-  env.supabaseStorageBucket = "private-test-bucket";
+  env.localStorageDir = storageDir;
   prisma.grievance.findUnique = async () => grievance;
   prisma.grievance.update = async ({ data }) => {
     updatedData = data;
     return { ...grievance, ...data };
-  };
-  globalThis.fetch = async (input, options = {}) => {
-    const url = new URL(input);
-    uploadedPath = url.pathname.split("/object/private-test-bucket/")[1];
-    assert.equal(options.method, "POST");
-    return new Response(JSON.stringify({ Key: uploadedPath }), {
-      status: 200,
-      headers: { "Content-Type": "application/json" }
-    });
   };
 
   try {
@@ -88,15 +77,17 @@ test("acknowledgement letters are persisted in the dedicated Supabase folder", a
     }, grievance.id);
     assert.equal(result.grievanceNumber, grievance.grievanceNumber);
     assert.equal(result.buffer.subarray(0, 5).toString(), "%PDF-");
-    assert.equal(uploadedPath, "acknowledgement_letter/GRV-PDF-003.pdf");
-    assert.equal(updatedData.acknowledgementLetterPath, uploadedPath);
+    const storedPath = "local/acknowledgement_letter/GRV-PDF-003.pdf";
+    assert.equal(updatedData.acknowledgementLetterPath, storedPath);
+    assert.equal(
+      (await readFile(join(storageDir, "acknowledgement_letter", "GRV-PDF-003.pdf"))).subarray(0, 5).toString(),
+      "%PDF-"
+    );
   } finally {
-    globalThis.fetch = previous.fetch;
-    env.supabaseUrl = previous.supabaseUrl;
-    env.supabaseServiceRoleKey = previous.supabaseServiceRoleKey;
-    env.supabaseStorageBucket = previous.supabaseStorageBucket;
+    env.localStorageDir = previous.localStorageDir;
     prisma.grievance.findUnique = previous.findUnique;
     prisma.grievance.update = previous.update;
+    await rm(storageDir, { recursive: true, force: true });
   }
 });
 

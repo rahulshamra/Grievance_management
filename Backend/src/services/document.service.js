@@ -84,7 +84,7 @@ export async function ensureAcknowledgementLetter(user, grievanceId) {
     }
   }
   const buffer = await generateAcknowledgementPdf(grievance);
-  const storagePath = `acknowledgement_letter/${grievance.grievanceNumber}.pdf`;
+  const storagePath = `local/acknowledgement_letter/${grievance.grievanceNumber}.pdf`;
   await uploadStoredObject(storagePath, buffer, "application/pdf");
   await prisma.grievance.update({
     where: { id: grievanceId },
