@@ -1,0 +1,192 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum Role {
+  CONTRACTOR
+  L1_OFFICER
+  L2_OFFICER
+  L3_OFFICER
+  ADMIN
+}
+enum GrievanceCategory {
+  PAYMENT_DELAY
+  RFI_INSPECTION_DELAY
+  DRAWING_APPROVAL_DELAY
+  LAND_SITE_HINDRANCE
+  UTILITY_SHIFTING
+  EXTENSION_OF_TIME
+  OTHER
+}
+enum GrievanceStatus {
+  SUBMITTED
+  ACKNOWLEDGED
+  UNDER_REVIEW
+  AWAITING_CONTRACTOR
+  RESOLVED
+  CLOSED
+  REOPENED
+  ESCALATED
+  BREACHED
+}
+
+model Company {
+  id        String      @id @default(cuid())
+  name      String
+  users     User[]
+  packages  Package[]
+  grievances Grievance[]
+  createdAt DateTime @default(now())
+}
+model User {
+  id           String   @id @default(cuid())
+  name         String
+  email        String   @unique
+  passwordHash String
+  role         Role
+  companyId    String?
+  company      Company? @relation(fields: [companyId], references: [id])
+  createdAt    DateTime @default(now())
+  createdGrievances Grievance[] @relation("CreatedBy")
+  assignedGrievances Grievance[] @relation("AssignedOfficer")
+  notes        Note[]
+  auditLogs    AuditLog[]
+  notifications NotificationOutbox[]
+  routesAsL1 RoutingRule[] @relation("RouteL1")
+  routesAsL2 RoutingRule[] @relation("RouteL2")
+  routesAsL3 RoutingRule[] @relation("RouteL3")
+  slaBreaches  OfficerSlaBreach[]
+}
+model Package {
+  id           String @id @default(cuid())
+  code         String @unique
+  name         String
+  contractorId String
+  contractor   Company @relation(fields: [contractorId], references: [id])
+  grievances  Grievance[]
+  routingRules RoutingRule[]
+  createdAt DateTime @default(now())
+}
+model RoutingRule {
+  id         String @id @default(cuid())
+  packageId  String
+  package    Package @relation(fields: [packageId], references: [id])
+  category   GrievanceCategory
+  level1Id   String
+  level2Id   String
+  level3Id   String
+  level1     User @relation("RouteL1", fields: [level1Id], references: [id])
+  level2     User @relation("RouteL2", fields: [level2Id], references: [id])
+  level3     User @relation("RouteL3", fields: [level3Id], references: [id])
+  @@unique([packageId, category])
+}
+model Grievance {
+  id                 String @id @default(cuid())
+  grievanceNumber    String @unique
+  contractorId       String
+  contractor         Company @relation(fields: [contractorId], references: [id])
+  createdById        String
+  createdBy          User @relation("CreatedBy", fields: [createdById], references: [id])
+  packageId          String
+  package            Package @relation(fields: [packageId], references: [id])
+  category           GrievanceCategory
+  subject            String
+  description        String
+  amount             Float?
+  relatedReference   String?
+  status             GrievanceStatus @default(SUBMITTED)
+  currentLevel       Int @default(1)
+  assignedOfficerId  String
+  assignedOfficer    User @relation("AssignedOfficer", fields: [assignedOfficerId], references: [id])
+  level1OfficerId    String
+  level2OfficerId    String
+  level3OfficerId    String
+  submittedAt        DateTime
+  originalDeadline   DateTime
+  currentDeadline    DateTime
+  acknowledgementDeadline DateTime?
+  acknowledgedAt     DateTime?
+  pausedAt           DateTime?
+  pausedWorkingDays  Int @default(0)
+  resolvedAt         DateTime?
+  closedAt           DateTime?
+  resolutionReply    String?
+  satisfactionRating Int?
+  acknowledgementLetterPath String?
+  possibleDuplicateId String?
+  possibleDuplicate  Grievance? @relation("DuplicateGrievance", fields: [possibleDuplicateId], references: [id], onDelete: SetNull)
+  duplicates         Grievance[] @relation("DuplicateGrievance")
+  attachments        Attachment[]
+  notes              Note[]
+  auditLogs          AuditLog[]
+  notifications      NotificationOutbox[]
+  slaBreaches        OfficerSlaBreach[]
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+  @@index([currentDeadline, status])
+  @@index([contractorId, packageId, category, createdAt])
+}
+model OfficerSlaBreach {
+  id          String    @id @default(cuid())
+  grievanceId String
+  grievance   Grievance @relation(fields: [grievanceId], references: [id], onDelete: Cascade)
+  officerId   String
+  officer     User      @relation(fields: [officerId], references: [id], onDelete: Restrict)
+  level       Int
+  breachedAt  DateTime
+  @@unique([grievanceId, level])
+  @@index([officerId, level])
+}
+model Note {
+  id          String @id @default(cuid())
+  grievanceId String
+  grievance   Grievance @relation(fields: [grievanceId], references: [id])
+  authorId    String
+  author      User @relation(fields: [authorId], references: [id])
+  body        String
+  isInternal  Boolean @default(true)
+  createdAt   DateTime @default(now())
+}
+model Attachment {
+  id          String @id @default(cuid())
+  grievanceId String
+  grievance   Grievance @relation(fields: [grievanceId], references: [id])
+  fileName    String
+  storagePath String
+  isInternal  Boolean @default(false)
+  createdAt   DateTime @default(now())
+}
+model Holiday {
+  id        String @id @default(cuid())
+  date      DateTime @unique
+  name      String
+}
+model NotificationOutbox {
+  id          String @id @default(cuid())
+  userId      String
+  user        User @relation(fields: [userId], references: [id])
+  grievanceId String?
+  grievance   Grievance? @relation(fields: [grievanceId], references: [id])
+  event       String
+  channel     String
+  message     String
+  sentAt      DateTime?
+  createdAt   DateTime @default(now())
+}
+model AuditLog {
+  id          String @id @default(cuid())
+  userId      String?
+  user        User? @relation(fields: [userId], references: [id])
+  grievanceId String?
+  grievance   Grievance? @relation(fields: [grievanceId], references: [id])
+  action      String
+  oldValue    Json?
+  newValue    Json?
+  createdAt   DateTime @default(now())
+}

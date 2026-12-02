@@ -1,0 +1,6 @@
+import { useEffect, useState } from 'react';
+import { Bell, CheckCheck } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { api, dateTime, errorMessage, getData } from '../lib/api';
+import { Alert, EmptyState, Loading, PageHeader } from '../components/Ui';
+export default function Notifications(){const [items,setItems]=useState([]);const [loading,setLoading]=useState(true);const [error,setError]=useState('');useEffect(()=>{api.get('/notifications').then(r=>setItems(getData(r)||[])).catch(e=>setError(errorMessage(e))).finally(()=>setLoading(false));},[]);if(loading)return <Loading/>;return <><PageHeader eyebrow="UPDATES" title="Notifications" description="Status changes and important grievance events."/>{error&&<Alert type="error">{error}</Alert>}<section className="panel notification-list">{items.length?items.map(n=><div className="notification-item" key={n.id}><div className="notification-icon"><Bell size={18}/></div><div><b>{n.message}</b><p>{n.event?.replaceAll('_',' ')} · {n.channel}</p><small>{dateTime(n.createdAt)}</small></div>{n.grievanceId&&<Link to={`/grievances/${n.grievanceId}`} className="text-link">View</Link>}</div>):<EmptyState title="You're all caught up" text="New grievance updates and escalation alerts will appear here."/>}</section></>;}

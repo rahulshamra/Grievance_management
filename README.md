@@ -1,0 +1,134 @@
+# Contractor Grievance Redressal Portal
+
+ResolveDesk is a role-based portal for submitting and resolving contractor grievances. It includes configurable package/category routing, working-day SLAs, automatic escalation, audit history, private documents, and administrator tools.
+
+## Requirements
+
+- Node.js 20 or newer
+- PostgreSQL
+- Supabase Storage for uploading attachments and persisting acknowledgement PDFs
+
+## Run locally
+
+### 1. Configure and start the backend
+
+In PowerShell:
+
+```powershell
+cd Backend
+npm install
+Copy-Item .env.example .env
+```
+
+Edit `Backend/.env` and set database credentials and a strong `JWT_SECRET`. The Prisma schema uses both `DATABASE_URL` and `DIRECT_URL`; add `DIRECT_URL` to the file. For a local PostgreSQL instance, both can use the same connection string. For a hosted database, use the provider-recommended pooled URL for `DATABASE_URL` and direct connection URL for `DIRECT_URL`.
+
+Apply the checked-in migrations, seed demo accounts and start the API:
+
+```powershell
+npx prisma generate
+npx prisma migrate deploy
+npm run db:seed
+npm run dev
+```
+
+The API listens on `http://localhost:5000` by default. Check `http://localhost:5000/health` for its health response.
+
+To use file uploads and acknowledgement-letter storage, configure `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` in the backend environment and create a **private** bucket named by `SUPABASE_STORAGE_BUCKET` (defaults to `grievance-attachments`). Keep the service-role key on the server; never put it in the frontend environment. Existing disk-backed attachments remain supported.
+
+### 2. Start the frontend
+
+Open another terminal:
+
+```powershell
+cd Frontend
+npm install
+Copy-Item .env.example .env
+npm run dev
+```
+
+Open the Vite URL printed in the terminal (normally `http://localhost:5173`). `VITE_API_URL` defaults to `http://localhost:5000/api`; change it in `Frontend/.env` if the API runs elsewhere, then restart Vite.
+
+### Demo accounts
+
+The seed script creates these local demo users. All use `Password@123`; do not use these credentials outside local development.
+
+| Role | Email |
+|---|---|
+| Contractor | `contractor@example.com` |
+| L1 Package Engineer | `l1@example.com` |
+| L2 Project Director | `l2@example.com` |
+| L3 Chief Engineer | `l3@example.com` |
+| Admin | `admin@example.com` |
+
+Admins can create additional officer and contractor accounts from the Administration screen. Admins set the initial password. Contractor accounts are linked to a new or existing company; packages are configured separately.
+
+## Architecture
+
+```text
+React + Vite browser
+        │ REST/JSON, JWT bearer token
+        ▼
+Express API ── Prisma ORM ── PostgreSQL
+    │
+    ├── Supabase private Storage (attachments and acknowledgement PDFs)
+    └── SLA escalation worker (runs at startup and every 30 seconds)
+```
+
+- **Frontend:** React pages and components under `Frontend/src`; Axios adds the stored JWT to API requests. The browser presents the server-calculated SLA and role-appropriate actions; it is not the authority for access or state transitions.
+- **Backend:** Express routes under `Backend/src/routes` authenticate requests and apply role checks. Controllers validate requests and delegate business operations to services. Prisma is the persistence layer.
+- **Authentication and authorization:** Login returns a signed JWT. The API checks roles, company ownership, grievance assignment, and document access on protected operations.
+- **SLA and escalation:** The backend calculates deadlines using the `Asia/Kolkata` calendar and database holidays. The escalation worker conditionally updates due grievances, records per-level officer breaches, and writes related audit/notification records transactionally. `POST /api/internal/escalations/run` is available to an external scheduler when `CRON_SECRET` is configured.
+- **Documents:** The backend stores files in private Supabase Storage and proxies authorized downloads. New acknowledgement PDFs are saved under `acknowledgement_letter/`; database records keep the object path rather than public URLs.
+- **Audit and notifications:** State changes are audited. In-app and email-channel notification entries are placed in the notification outbox; an outbox record does not by itself guarantee external email delivery.
+
+## Data model
+
+The Prisma schema is in `Backend/prisma/schema.prisma`; database changes are managed by the checked-in migrations.
+
+| Model | Purpose and relationships |
+|---|---|
+| `Company` | Contractor organization. Has contractor users, packages, and grievances. |
+| `User` | Login identity, password hash, and role (`CONTRACTOR`, `L1_OFFICER`, `L2_OFFICER`, `L3_OFFICER`, or `ADMIN`). Contractor users may reference a company. |
+| `Package` | Project/package owned by a contractor company. |
+| `RoutingRule` | Unique mapping for each package/category to its L1, L2, and L3 officers. |
+| `Grievance` | Core case record: submitter, company, package, category, content, status, saved officer assignments, SLA deadlines/pause state, closure rating, acknowledgement object path, and optional duplicate link. |
+| `OfficerSlaBreach` | Records the grievance, officer, level, and breach time. A unique grievance/level constraint prevents duplicate breach records at that level. |
+| `Note` / `Attachment` | Grievance communications and document metadata. `isInternal` controls whether the item is officer-only. |
+| `Holiday` | Non-working date used by SLA calculations. |
+| `AuditLog` | Actor, event, timestamp, and optional old/new JSON snapshots for a grievance or administrative event. |
+| `NotificationOutbox` | Recipient, event, channel, message, and delivery timestamp for notification processing. |
+
+## Workflow and assumptions
+
+- Each contractor login belongs to one `Company`; a company can have multiple contractor logins and packages.
+- A grievance is routed using its package and category. Its L1/L2/L3 officer IDs are saved at submission, so later routing-rule edits do not change existing cases.
+- SLA deadlines use India Standard Time. Sundays, second and fourth Saturdays, and configured holidays are non-working days; submissions after 6:00 PM IST begin their SLA on the next working day.
+- Level 1 has a two-working-day acknowledgement target and a seven-working-day resolution target; Levels 2 and 3 use five working days for resolution. The clock pauses while the case is awaiting contractor information and resumes when the contractor responds.
+- A missed L1 or L2 deadline records a breach for that level and escalates the grievance. A missed L3 deadline records the final-level breach and marks the grievance breached. Each officer-level breach is stored separately from the grievance's current/final status.
+- Contractors can close a resolved grievance with a required 1–5 satisfaction rating. The contractor reopen window is 10 calendar days; automatic closure after the configured waiting period does not supply a contractor rating.
+- Timestamps are stored as instants in the database and displayed in IST. The development test clock is available only with `NODE_ENV=development`.
+- Admin-created accounts use an initial password supplied by the administrator. There is no email invitation or password-reset workflow in the current application.
+- Internal notes and internal attachments are private to authorized officers/admins. The backend remains the authorization boundary even when the frontend hides an action.
+- The notification outbox stores in-app/email-channel records; external email sending depends on a separate delivery integration.
+
+## Validation and useful routes
+
+Run backend tests:
+
+```powershell
+cd Backend
+npm test
+```
+
+Build the frontend:
+
+```powershell
+cd Frontend
+npm run build
+```
+
+Useful API routes include `POST /api/auth/login`, `GET /api/grievances`, `POST /api/grievances`, `GET /api/dashboard`, `POST /api/admin/users`, `POST /api/admin/routing`, and `GET /api/admin/grievances/export`. See `Backend/README.md` for the fuller route list and deployment notes.
+
+## Production notes
+
+Use HTTPS, strong secrets, restricted CORS, private object storage, and production database connection settings. Do not expose Supabase service-role credentials or use demo accounts in production. Review retention, account provisioning, password recovery, email delivery, and operational monitoring before public deployment.

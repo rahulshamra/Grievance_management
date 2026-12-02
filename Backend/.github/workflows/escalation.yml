@@ -1,0 +1,13 @@
+name: Run grievance SLA escalation
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+jobs:
+  run-escalation:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Call backend escalation endpoint
+        run: |
+          curl --fail --silent --show-error -X POST "${{ secrets.BACKEND_URL }}/api/internal/escalations/run" \
+            -H "x-cron-secret: ${{ secrets.CRON_SECRET }}"
