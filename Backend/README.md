@@ -16,9 +16,10 @@ Express + PostgreSQL + Prisma starter backend for Assignment 2.
 - Restart-safe escalation worker (30-second polling) plus an idempotent cron endpoint.
 - Private officer notes and attachments with authorization on upload and download.
 - In-app/email notification outbox records and audit trail.
-- Admin APIs and screens for officer/contractor account creation, package/category routing, holidays, and development test clock.
+- Admin APIs and screens for officer/contractor account creation, package/category routing, adding/deleting holidays, and development test clock.
+- Contractor and officer sign-in requires the company name linked to the account; admin sign-in does not.
 - Dashboard ageing, breach-rate, and working-day resolution metrics.
-- Demo seed users and working-day/escalation unit tests.
+- Configurable initial-admin bootstrap and working-day/escalation unit tests.
 
 ## One-command Docker setup
 
@@ -28,7 +29,7 @@ From the project root:
 docker compose up --build
 ```
 
-The backend waits for PostgreSQL, applies checked-in migrations, loads the demo users/company/package/routing rule, and starts the API. Open the frontend at `http://localhost:8080`; the API health endpoint is `http://localhost:5000/health`. PostgreSQL and uploaded files use persistent Docker volumes. `docker compose down -v` deletes both volumes and their data.
+The backend waits for PostgreSQL, applies checked-in migrations, seeds a development-only administrator, then starts the API. By default in development, sign in with `admin@example.com` / `DemoAdmin@123`. The seed creates no sample grievances, officers, contractors, companies, packages, or routing rules, and never deletes existing database records. Override the demo administrator by setting both `INITIAL_ADMIN_EMAIL` and `INITIAL_ADMIN_PASSWORD`. Never use the public demo credentials in production. Open the frontend at `http://localhost:8080`; the API health endpoint is `http://localhost:5000/health`. PostgreSQL and uploaded files use persistent Docker volumes. `docker compose down -v` deletes both volumes and their data.
 
 ## Manual setup
 
@@ -37,7 +38,8 @@ Requirements: Node.js 20+, PostgreSQL.
 ```bash
 npm install
 cp .env.example .env
-# Set DATABASE_URL, DIRECT_URL, and JWT_SECRET in .env
+# Set DATABASE_URL, DIRECT_URL, and JWT_SECRET in .env.
+# Set INITIAL_ADMIN_EMAIL and INITIAL_ADMIN_PASSWORD to bootstrap the first admin.
 npx prisma generate
 npx prisma migrate deploy
 npm run db:seed
@@ -46,17 +48,11 @@ npm run dev
 
 API health: `GET http://localhost:5000/health`
 
-## Demo users
+## Initial administrator and sign-in
 
-All demo users use password `Password@123`:
+Development demo credentials are `admin@example.com` / `DemoAdmin@123`; they are public and must never be used in production. To use a private admin account instead, set `INITIAL_ADMIN_EMAIL`, `INITIAL_ADMIN_PASSWORD`, and optionally `INITIAL_ADMIN_NAME` in the project-root `.env` for Docker Compose, or in `Backend/.env` before running `npm run db:seed` for manual setup. The password must be 8–72 bytes. The seed script only creates or updates the configured admin; it does not delete existing records.
 
-- contractor@example.com
-- l1@example.com
-- l2@example.com
-- l3@example.com
-- admin@example.com
-
-Do not use these credentials outside local development.
+Admins create officer and contractor accounts with a company link. Both roles must enter that linked company name at sign-in; admins do not need a company name.
 
 ## Main API routes
 
@@ -76,12 +72,14 @@ Do not use these credentials outside local development.
 - `GET /api/dashboard`
 - `GET /api/admin/companies`
 - `POST /api/admin/users` (administrator creates an officer or contractor login)
+- `GET /api/admin/holidays`
+- `POST /api/admin/holidays`
+- `DELETE /api/admin/holidays/:id` (administrator-only holiday deletion)
 - `POST /api/admin/packages`
 - `POST /api/admin/routing`
 - `GET /api/admin/routing`
 - `GET /api/admin/officers`
 - `GET /api/admin/grievances/export` (administrator-only Excel workbook)
-- `POST /api/admin/holidays`
 - `POST /api/admin/test-clock` (development only)
 - `POST /api/internal/escalations/run` (requires `x-cron-secret`)
 

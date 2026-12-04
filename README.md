@@ -1,6 +1,6 @@
 # Contractor Grievance Redressal Portal
 
-ResolveDesk is a role-based portal for submitting and resolving contractor grievances. It includes configurable package/category routing, working-day SLAs, automatic escalation, audit history, private documents, and administrator tools.
+ResolveDesk is a role-based portal for submitting and resolving contractor grievances. It includes a public three-section landing page, configurable package/category routing, working-day SLAs, automatic escalation, audit history, private documents, and administrator tools.
 
 ## Requirements
 
@@ -18,7 +18,7 @@ docker compose up --build
 
 Open `http://localhost:8080`. The API is also available at `http://localhost:5000`; its health endpoint is `http://localhost:5000/health`.
 
-Compose starts PostgreSQL, waits for it to become healthy, then starts the backend. The backend applies checked-in Prisma migrations and runs the idempotent demo seed before starting the API and escalation worker. The frontend is served by Nginx and proxies `/api` requests to the backend. Seed data includes demo accounts, a contractor company, a package, and its routing rule; it does not create a sample grievance.
+Compose starts PostgreSQL, waits for it to become healthy, then starts the backend. The backend applies checked-in Prisma migrations and seeds a development-only administrator before starting the API and escalation worker. It does not create sample grievances, officers, contractors, companies, packages, or routing rules. The frontend is served by Nginx and proxies `/api` requests to the backend.
 
 PostgreSQL data and uploaded files are stored in separate named Docker volumes. `docker compose down` stops the services but preserves these volumes. **`docker compose down -v` permanently deletes the database and uploaded files.** Compose uses development-only database credentials and a development JWT secret; do not expose this setup publicly.
 
@@ -38,7 +38,7 @@ Copy-Item .env.example .env
 
 Edit `Backend/.env` and set database credentials and a strong `JWT_SECRET`. The Prisma schema uses both `DATABASE_URL` and `DIRECT_URL`; add `DIRECT_URL` to the file. For a local PostgreSQL instance, both can use the same connection string. For a hosted database, use the provider-recommended pooled URL for `DATABASE_URL` and direct connection URL for `DIRECT_URL`. Files are stored under `LOCAL_STORAGE_DIR` (defaults to `uploads/`).
 
-Apply the checked-in migrations, seed demo accounts and start the API:
+Apply the checked-in migrations, seed the administrator and start the API:
 
 ```powershell
 npx prisma generate
@@ -62,19 +62,11 @@ npm run dev
 
 Open the Vite URL printed in the terminal (normally `http://localhost:5173`). `VITE_API_URL` defaults to `http://localhost:5000/api`; change it in `Frontend/.env` if the API runs elsewhere, then restart Vite.
 
-### Demo accounts
+### Initial administrator and sign-in
 
-The seed script creates these local demo users. All use `Password@123`; do not use these credentials outside local development.
+For local development, the seeded administrator is **admin@example.com** with password **DemoAdmin@123**. These public demo credentials are for development only; never use them in production or for a real account. To use your own administrator instead, set both `INITIAL_ADMIN_EMAIL` and `INITIAL_ADMIN_PASSWORD` in the project-root `.env` before running Docker Compose. For manual backend setup, set the same values in `Backend/.env` before running `npm run db:seed`. Passwords must be 8–72 bytes.
 
-| Role | Email |
-|---|---|
-| Contractor | `contractor@example.com` |
-| L1 Package Engineer | `l1@example.com` |
-| L2 Project Director | `l2@example.com` |
-| L3 Chief Engineer | `l3@example.com` |
-| Admin | `admin@example.com` |
-
-Admins can create additional officer and contractor accounts from the Administration screen. Admins set the initial password. Contractor accounts are linked to a new or existing company; packages are configured separately.
+The development seed creates only the demo administrator; it does not create sample grievances, officers, contractors, companies, packages, or routing rules, and it does not delete existing database records. After signing in, create officer and contractor accounts and link each to a new or existing company. Contractor and officer sign-in requires the linked company name; admin sign-in does not. Configure packages separately.
 
 ## Architecture
 
@@ -102,7 +94,7 @@ The Prisma schema is in `Backend/prisma/schema.prisma`; database changes are man
 | Model | Purpose and relationships |
 |---|---|
 | `Company` | Contractor organization. Has contractor users, packages, and grievances. |
-| `User` | Login identity, password hash, and role (`CONTRACTOR`, `L1_OFFICER`, `L2_OFFICER`, `L3_OFFICER`, or `ADMIN`). Contractor users may reference a company. |
+| `User` | Login identity, password hash, and role (`CONTRACTOR`, `L1_OFFICER`, `L2_OFFICER`, `L3_OFFICER`, or `ADMIN`). Contractor and officer users reference a company; admins do not. |
 | `Package` | Project/package owned by a contractor company. |
 | `RoutingRule` | Unique mapping for each package/category to its L1, L2, and L3 officers. |
 | `Grievance` | Core case record: submitter, company, package, category, content, status, saved officer assignments, SLA deadlines/pause state, closure rating, acknowledgement object path, and optional duplicate link. |
@@ -114,7 +106,7 @@ The Prisma schema is in `Backend/prisma/schema.prisma`; database changes are man
 
 ## Workflow and assumptions
 
-- Each contractor login belongs to one `Company`; a company can have multiple contractor logins and packages.
+- Each contractor and officer login belongs to one `Company`; a company can have multiple accounts and packages.
 - A grievance is routed using its package and category. Its L1/L2/L3 officer IDs are saved at submission, so later routing-rule edits do not change existing cases.
 - SLA deadlines use India Standard Time. Sundays, second and fourth Saturdays, and configured holidays are non-working days; submissions after 6:00 PM IST begin their SLA on the next working day.
 - Level 1 has a two-working-day acknowledgement target and a seven-working-day resolution target; Levels 2 and 3 use five working days for resolution. The clock pauses while the case is awaiting contractor information and resumes when the contractor responds.
@@ -141,7 +133,7 @@ cd Frontend
 npm run build
 ```
 
-Useful API routes include `POST /api/auth/login`, `GET /api/grievances`, `POST /api/grievances`, `GET /api/dashboard`, `POST /api/admin/users`, `POST /api/admin/routing`, and `GET /api/admin/grievances/export`. See `Backend/README.md` for the fuller route list and deployment notes.
+Useful API routes include `POST /api/auth/login`, `GET /api/grievances`, `POST /api/grievances`, `GET /api/dashboard`, `POST /api/admin/users`, `POST /api/admin/routing`, `GET /api/admin/holidays`, `POST /api/admin/holidays`, `DELETE /api/admin/holidays/:id`, and `GET /api/admin/grievances/export`. See `Backend/README.md` for the fuller route list and deployment notes.
 
 ## Production notes
 

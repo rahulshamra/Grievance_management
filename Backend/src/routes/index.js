@@ -32,6 +32,7 @@ router.get("/dashboard", allowRoles("ADMIN","L1_OFFICER","L2_OFFICER","L3_OFFICE
 
 router.post("/admin/holidays", allowRoles("ADMIN"), asyncHandler(admin.createHoliday));
 router.get("/admin/holidays", allowRoles("ADMIN"), asyncHandler(admin.listHolidays));
+router.delete("/admin/holidays/:id", allowRoles("ADMIN"), asyncHandler(admin.deleteHoliday));
 router.get("/admin/companies", allowRoles("ADMIN"), asyncHandler(admin.listCompanies));
 router.post("/admin/users", allowRoles("ADMIN"), asyncHandler(admin.createUser));
 router.get("/admin/routing", allowRoles("ADMIN"), asyncHandler(admin.listRoutingRules));

@@ -13,6 +13,7 @@ import { addWorkingDays, calculateDeadline, workingDaysBetween } from "../utils/
 import { isStoredObjectPath } from "./storage.service.js";
 
 const levelDays = { 1: 7, 2: 5, 3: 5 };
+const level2AmountThreshold = 2_500_000;
 
 function subjectWords(subject) {
   return new Set(subject.toLowerCase().normalize("NFKD").replace(/[^\p{L}\p{N}]+/gu, " ").trim().split(/\s+/).filter(word => word.length > 1));
@@ -123,8 +124,8 @@ export async function createGrievance(user, input, files = []) {
   await contractorPackage(user, input.packageId);
   const route = await getRouting(input.packageId, input.category);
   const submittedAt = now();
-  const initialLevel = 1;
-  const assignedOfficerId = route.level1Id;
+  const initialLevel = input.amount > level2AmountThreshold ? 2 : 1;
+  const assignedOfficerId = initialLevel === 2 ? route.level2Id : route.level1Id;
   const acknowledgementDeadline = await deadlineFor(submittedAt, 2);
   const originalDeadline = await deadlineFor(submittedAt, levelDays[initialLevel]);
   if (input.duplicateOfId) {

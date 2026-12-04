@@ -22,18 +22,11 @@ const accountSchema = z.object({
 }).superRefine((input, context) => {
   const hasCompanyId = Boolean(input.companyId);
   const hasCompanyName = Boolean(input.companyName);
-  if (input.role === "CONTRACTOR" && hasCompanyId === hasCompanyName) {
+  if (hasCompanyId === hasCompanyName) {
     context.addIssue({
       code: "custom",
       path: ["companyId"],
       message: "Select an existing company or enter a new company name"
-    });
-  }
-  if (input.role !== "CONTRACTOR" && (hasCompanyId || hasCompanyName)) {
-    context.addIssue({
-      code: "custom",
-      path: ["companyId"],
-      message: "Officer accounts cannot be linked to a contractor company"
     });
   }
 });
@@ -57,14 +50,12 @@ export async function createUser(req, res) {
     const user = await prisma.$transaction(async tx => {
       let companyId = null;
       let companyName = null;
-      if (input.role === "CONTRACTOR") {
-        const company = input.companyId
-          ? await tx.company.findUnique({ where: { id: input.companyId }, select: { id: true, name: true } })
-          : await tx.company.create({ data: { name: input.companyName }, select: { id: true, name: true } });
-        if (!company) throw httpError(404, "Company not found");
-        companyId = company.id;
-        companyName = company.name;
-      }
+      const company = input.companyId
+        ? await tx.company.findUnique({ where: { id: input.companyId }, select: { id: true, name: true } })
+        : await tx.company.create({ data: { name: input.companyName }, select: { id: true, name: true } });
+      if (!company) throw httpError(404, "Company not found");
+      companyId = company.id;
+      companyName = company.name;
 
       const created = await tx.user.create({
         data: {
@@ -99,16 +90,38 @@ export async function createHoliday(req, res) {
   if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== input.date) {
     throw httpError(400, "Valid holiday date is required");
   }
-  const holiday = await prisma.$transaction(async tx => {
-    const created = await tx.holiday.create({ data: { date, name: input.name } });
-    await audit(tx, { userId: req.user.id, action: "HOLIDAY_CREATED", newValue: created });
-    return created;
-  });
+  let holiday;
+  try {
+    holiday = await prisma.$transaction(async tx => {
+      const created = await tx.holiday.create({ data: { date, name: input.name } });
+      await audit(tx, { userId: req.user.id, action: "HOLIDAY_CREATED", newValue: created });
+      return created;
+    });
+  } catch (error) {
+    if (error.code === "P2002") throw httpError(409, "A holiday already exists for this date");
+    throw error;
+  }
   res.status(201).json({ success: true, data: holiday });
 }
 
 export async function listHolidays(_req, res) {
   res.json({ success: true, data: await prisma.holiday.findMany({ orderBy: { date: "asc" } }) });
+}
+
+export async function deleteHoliday(req, res) {
+  const { id } = z.object({ id: z.string().min(1) }).parse(req.params);
+  const holiday = await prisma.$transaction(async tx => {
+    const existing = await tx.holiday.findUnique({ where: { id } });
+    if (!existing) throw httpError(404, "Holiday not found");
+    const deleted = await tx.holiday.delete({ where: { id } });
+    await audit(tx, {
+      userId: req.user.id,
+      action: "HOLIDAY_DELETED",
+      oldValue: existing
+    });
+    return deleted;
+  });
+  res.json({ success: true, data: holiday });
 }
 
 export async function setTestClock(req, res) {

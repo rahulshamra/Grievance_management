@@ -158,6 +158,7 @@ export default function NewGrievance() {
           <div className="field">
             <label>Claim amount (₹)</label>
             <input name="amount" type="number" min="0" value={form.amount} onChange={change} placeholder="e.g. 150000"/>
+            <small>Claims over ₹25 lakh are routed directly to a Level 2 officer.</small>
           </div>
           <div className="field full">
             <label>Subject *</label>

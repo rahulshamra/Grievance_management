@@ -27,6 +27,9 @@ services:
       JWT_EXPIRES_IN: 1d
       CRON_SECRET: ${CRON_SECRET:-}
       LOCAL_STORAGE_DIR: /app/uploads
+      INITIAL_ADMIN_NAME: ${INITIAL_ADMIN_NAME:-Demo Administrator}
+      INITIAL_ADMIN_EMAIL: ${INITIAL_ADMIN_EMAIL:-admin@example.com}
+      INITIAL_ADMIN_PASSWORD: ${INITIAL_ADMIN_PASSWORD:-DemoAdmin@123}
     depends_on:
       db:
         condition: service_healthy

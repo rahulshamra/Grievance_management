@@ -55,10 +55,27 @@ export default function Admin() {
     setError('');
     setMessage('');
     try {
-      await api.post('/admin/holidays', holiday);
+      const response = await api.post('/admin/holidays', holiday);
+      const createdHoliday = getData(response);
+      setHolidays(previous => [...previous, createdHoliday].sort((first, second) => first.date.localeCompare(second.date)));
       setHoliday({ date: '', name: '' });
       setMessage('Holiday added.');
-      await load();
+    } catch (requestError) {
+      setError(errorMessage(requestError));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function removeHoliday(item) {
+    if (!window.confirm(`Delete "${item.name}" from the holiday calendar?`)) return;
+    setBusy(true);
+    setError('');
+    setMessage('');
+    try {
+      await api.delete(`/admin/holidays/${item.id}`);
+      setHolidays(previous => previous.filter(holidayItem => holidayItem.id !== item.id));
+      setMessage(`${item.name} deleted.`);
     } catch (requestError) {
       setError(errorMessage(requestError));
     } finally {
@@ -78,10 +95,8 @@ export default function Admin() {
         password: account.password,
         role: account.role
       };
-      if (account.role === 'CONTRACTOR') {
-        if (companyMode === 'new') payload.companyName = account.companyName;
-        else payload.companyId = account.companyId;
-      }
+      if (companyMode === 'new') payload.companyName = account.companyName;
+      else payload.companyId = account.companyId;
       const response = await api.post('/admin/users', payload);
       setAccount(emptyAccount);
       setMessage(`${roleLabels[response.data.data.role]} account created for ${response.data.data.name}.`);
@@ -164,25 +179,23 @@ export default function Admin() {
           <div className="field"><label>Email</label><input type="email" value={account.email} onChange={event => setAccount(previous => ({ ...previous, email: event.target.value }))} autoComplete="email" required/></div>
           <div className="field"><label>Role</label><select value={account.role} onChange={event => setAccount(previous => ({ ...previous, role: event.target.value, companyId: '', companyName: '' }))}>{[...officerRoles, 'CONTRACTOR'].map(role => <option key={role} value={role}>{roleLabels[role]}</option>)}</select></div>
           <div className="field"><label>Initial password</label><input type="password" value={account.password} onChange={event => setAccount(previous => ({ ...previous, password: event.target.value }))} autoComplete="new-password" minLength={8} maxLength={72} required/><small>At least 8 characters. Share it securely with the account holder.</small></div>
-          {account.role === 'CONTRACTOR' && <>
-            <div className="field full"><label>Company</label><select value={companyMode} onChange={event => setCompanyMode(event.target.value)}><option value="new">Create a new company</option><option value="existing" disabled={!companies.length}>Use an existing company</option></select></div>
-            {companyMode === 'new'
-              ? <div className="field full"><label>New company name</label><input value={account.companyName} onChange={event => setAccount(previous => ({ ...previous, companyName: event.target.value, companyId: '' }))} maxLength={160} required/></div>
-              : <div className="field full"><label>Existing company</label><select value={account.companyId} onChange={event => setAccount(previous => ({ ...previous, companyId: event.target.value, companyName: '' }))} required><option value="">Select company</option>{companies.map(company => <option key={company.id} value={company.id}>{company.name}</option>)}</select></div>}
-          </>}
+          <div className="field full"><label>Company</label><select value={companyMode} onChange={event => setCompanyMode(event.target.value)}><option value="new">Enter a company name</option><option value="existing" disabled={!companies.length}>Select an existing company</option></select></div>
+          {companyMode === 'new'
+            ? <div className="field full"><label>Company name</label><input value={account.companyName} onChange={event => setAccount(previous => ({ ...previous, companyName: event.target.value, companyId: '' }))} maxLength={160} required/></div>
+            : <div className="field full"><label>Existing company</label><select value={account.companyId} onChange={event => setAccount(previous => ({ ...previous, companyId: event.target.value, companyName: '' }))} required><option value="">Select company</option>{companies.map(company => <option key={company.id} value={company.id}>{company.name}</option>)}</select></div>}
           <div className="form-actions field full"><button className="btn btn-primary" disabled={busy}>{busy ? 'Creating account...' : 'Create account'}</button></div>
         </form>
-        <div className="admin-help"><Building2 size={16}/> Contractor accounts need a company. Add packages for that company separately in the existing package configuration.</div>
+        <div className="admin-help"><Building2 size={16}/> Officer and contractor accounts need a company. Their company name is checked at sign-in; package setup remains separate.</div>
       </section>
 
       <section className="panel admin-panel">
         <div className="form-section-title"><div className="section-icon"><CalendarPlus/></div><div><h3>Holiday calendar</h3><p>These dates are excluded from working-day SLA calculations.</p></div></div>
         <form className="form-stack" onSubmit={addHoliday}>
-          <label>Holiday name</label><input value={holiday.name} onChange={event => setHoliday(previous => ({ ...previous, name: event.target.value }))} required placeholder="e.g. Republic Day"/>
-          <label>Date</label><input type="date" value={holiday.date} onChange={event => setHoliday(previous => ({ ...previous, date: event.target.value }))} required/>
-          <button className="btn btn-primary" disabled={busy}>Add holiday</button>
+          <label>Holiday name *</label><input value={holiday.name} onChange={event => setHoliday(previous => ({ ...previous, name: event.target.value }))} required maxLength={120} placeholder="e.g. Republic Day"/>
+          <label>Date *</label><input type="date" value={holiday.date} onChange={event => setHoliday(previous => ({ ...previous, date: event.target.value }))} required/>
+          <button className="btn btn-primary" disabled={busy || !holiday.name.trim() || !holiday.date}>{busy ? 'Adding holiday...' : 'Add holiday'}</button>
         </form>
-        <div className="holiday-list">{holidays.map(item => <div key={item.id}><span>{item.name}</span><b>{dateTime(item.date)}</b></div>)}{!holidays.length && <p className="muted">No holidays configured.</p>}</div>
+        <div className="holiday-list">{holidays.map(item => <div key={item.id}><span>{item.name}</span><b>{dateTime(item.date)}</b><button type="button" className="btn btn-secondary" disabled={busy} onClick={() => removeHoliday(item)}>Delete</button></div>)}{!holidays.length && <p className="muted">No holidays configured.</p>}</div>
       </section>
 
       <section className="panel admin-panel">
