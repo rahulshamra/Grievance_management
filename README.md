@@ -64,7 +64,17 @@ Open the Vite URL printed in the terminal (normally `http://localhost:5173`). `V
 
 ### Initial administrator and sign-in
 
-For local development, the seeded administrator is **admin@example.com** with password **DemoAdmin@123**. These public demo credentials are for development only; never use them in production or for a real account. To use your own administrator instead, set both `INITIAL_ADMIN_EMAIL` and `INITIAL_ADMIN_PASSWORD` in the project-root `.env` before running Docker Compose. For manual backend setup, set the same values in `Backend/.env` before running `npm run db:seed`. Passwords must be 8–72 bytes.
+Demo credentials for the current local development database:
+
+| Role | Email | Company name at sign-in | Password |
+|---|---|---|---|
+| Contractor | `contractor@gmail.com` | `amazon` | `12345678` |
+| Level 1 officer | `l1@gmail.com` | `amazon` | `12345678` |
+| Level 2 officer | `l2@gmail.com` | `amazon` | `12345678` |
+| Level 3 officer | `l3@gmail.com` | `amazon` | `12345678` |
+| Admin | `admin@example.com` | Leave blank | `DemoAdmin@123` |
+
+These are public development-only credentials; never use them in production or for real accounts. A fresh database seeds only the admin account; the admin must create contractor and officer accounts from Administration and link them to a company. To use a different admin for local development, set both `INITIAL_ADMIN_EMAIL` and `INITIAL_ADMIN_PASSWORD` in the project-root `.env` before running Docker Compose. For manual backend setup, set them in `Backend/.env` before running `npm run db:seed`. Passwords must be 8–72 bytes.
 
 The development seed creates only the demo administrator; it does not create sample grievances, officers, contractors, companies, packages, or routing rules, and it does not delete existing database records. After signing in, create officer and contractor accounts and link each to a new or existing company. Contractor and officer sign-in requires the linked company name; admin sign-in does not. Configure packages separately.
 
