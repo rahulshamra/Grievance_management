@@ -12,7 +12,7 @@ See the [project README](../README.md) for full-stack setup, architecture, data 
 - Contractor grievance submission form
 - Grievance detail with IST acknowledgement/resolution deadlines, officer-only internal notes and attachments, audit trail and status actions
 - Notifications
-- Admin officer and contractor account creation, package/category routing editor, add/delete holiday calendar and development test clock
+- Selectable administration tools for officer/contractor accounts, package creation, category/package routing, holidays and the development test clock
 - Duplicate detection with a choice to link a new submission to an earlier case
 
 ## Requirements
@@ -35,7 +35,17 @@ The default API URL is `http://localhost:5000/api`. Change `VITE_API_URL` in `.e
 
 ## Sign in
 
-The public landing page links to sign-in; the login form does not prefill credentials. In development, the seeded admin is `admin@example.com` with password `DemoAdmin@123`; these public credentials must never be used in production. Contractors and officers must enter the company name linked to their account. Admins can leave the company name blank. See the project README to configure a private initial admin.
+The public landing page links to sign-in; the login form does not prefill credentials. The current local development database has these demo accounts:
+
+| Role | Email | Company name | Password |
+|---|---|---|---|
+| Contractor | `contractor@gmail.com` | `amazon` | `12345678` |
+| Level 1 officer | `l1@gmail.com` | `amazon` | `12345678` |
+| Level 2 officer | `l2@gmail.com` | `amazon` | `12345678` |
+| Level 3 officer | `l3@gmail.com` | `amazon` | `12345678` |
+| Admin | `admin@example.com` | Leave blank | `DemoAdmin@123` |
+
+These are public development-only credentials; never use them in production or for real accounts. Contractor and officer sign-in requires the linked company name. A fresh database seeds only the admin account; the admin must create the contractor and officer accounts through Administration. See the project README to configure a private initial admin.
 
 The backend exposes `GET /api/packages`; contractor accounts only see packages belonging to their company. If package lookup is unavailable, the form reports the error and allows a package ID to be entered manually.
 

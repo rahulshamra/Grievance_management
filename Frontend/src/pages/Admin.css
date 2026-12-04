@@ -1,0 +1,48 @@
+.admin-tools {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.admin-tool {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 72px;
+  padding: 14px;
+  border: 1px solid #e8edf1;
+  border-radius: 10px;
+  background: #fff;
+  color: #607589;
+  text-align: left;
+  transition: border-color .2s, background .2s, box-shadow .2s;
+}
+
+.admin-tool > svg {
+  width: 20px;
+  flex-shrink: 0;
+  color: #168c79;
+}
+
+.admin-tool span {
+  display: grid;
+  gap: 4px;
+}
+
+.admin-tool b {
+  color: #344d62;
+  font-size: 11px;
+}
+
+.admin-tool small {
+  color: #8b9aa7;
+  font-size: 9px;
+}
+
+.admin-tool:hover,
+.admin-tool.active {
+  border-color: #85c6b8;
+  background: #f5fbf9;
+  box-shadow: 0 0 0 3px #168c790c;
+}
