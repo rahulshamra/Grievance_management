@@ -70,14 +70,44 @@ The development seed creates only the demo administrator; it does not create sam
 
 ## Architecture
 
-```text
-React + Vite browser
-        │ REST/JSON, JWT bearer token
-        ▼
-Express API ── Prisma ORM ── PostgreSQL
-    │
-    ├── Local uploads directory / Docker named volume
-    └── SLA escalation worker (runs at startup and every 30 seconds)
+```mermaid
+flowchart LR
+    Contractor["Contractor"]
+    Officers["L1 · L2 · L3 Officers"]
+    Admin["Administrator"]
+    Browser["Browser"]
+
+    subgraph Frontend["Frontend container"]
+        Nginx["Nginx<br/>serves React + Vite app<br/>proxies /api"]
+    end
+
+    subgraph Backend["Backend container · Node.js / Express"]
+        API["REST API"]
+        Auth["JWT authentication<br/>role, company and assignment checks"]
+        Controllers["Routes and controllers<br/>request validation"]
+        Services["Application services<br/>grievances · routing · SLA · dashboard"]
+        Worker["Escalation worker<br/>startup + every 30 seconds"]
+        Files["Authorized file service"]
+    end
+
+    subgraph Data["Persistent Docker volumes"]
+        Prisma["Prisma ORM"]
+        DB[("PostgreSQL<br/>users · companies · packages · routing<br/>grievances · holidays · audit · outbox")]
+        Uploads[("Uploads volume<br/>attachments and acknowledgement PDFs")]
+    end
+
+    Scheduler["Optional external scheduler<br/>CRON_SECRET"]
+
+    Contractor --> Browser
+    Officers --> Browser
+    Admin --> Browser
+    Browser -->|"UI and REST / JWT"| Nginx
+    Nginx -->|" /api proxy "| API
+    API --> Auth --> Controllers --> Services
+    Services --> Prisma --> DB
+    Worker --> Services
+    Services --> Files --> Uploads
+    Scheduler -->|"POST /api/internal/escalations/run"| API
 ```
 
 - **Frontend:** React pages and components under `Frontend/src`; Axios adds the stored JWT to API requests. The browser presents the server-calculated SLA and role-appropriate actions; it is not the authority for access or state transitions.
